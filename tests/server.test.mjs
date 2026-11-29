@@ -86,6 +86,19 @@ test("blocks static path traversal", async () => {
   assert.equal(response.status, 404);
 });
 
+test("confines shared static files to their decoded mount", async () => {
+  await mkdir(path.join(root, "prompts"));
+  await writeFile(path.join(root, "prompts", "sample.txt"), "sample");
+  for (const [mount, file] of [["assets", "hero/tpose.png"], ["prompts", "sample.txt"]]) {
+    assert.equal((await request(`/${mount}/${file}`)).status, 200);
+    // Even a parent segment that resolves back inside the mount must be rejected.
+    assert.equal((await request(`/${mount}/unused%2F..%2F${file}`)).status, 404);
+    assert.equal((await request(`/${mount}/${file}%00`)).status, 404);
+    await symlink(path.join(root, "webeditor", "font.woff2"), path.join(root, mount, "linked-font"));
+    assert.equal((await request(`/${mount}/linked-font`)).status, 404);
+  }
+});
+
 test("does not follow static or writable directory symlinks", async () => {
   const outside = await mkdtemp(path.join(os.tmpdir(), "aisprite-studio-outside-"));
   await writeFile(path.join(outside, "secret.txt"), "secret");
