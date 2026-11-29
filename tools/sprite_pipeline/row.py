@@ -12,8 +12,7 @@ from __future__ import annotations
 
 import json
 import math
-import os
-import tempfile
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -21,7 +20,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import chroma
-from .spec import frame_specs
+from .output import atomic_output
+from .spec import animation_name, frame_specs
 
 GUIDE_CANVAS = (1536, 1024)
 GUIDE_BACKGROUND = (0, 255, 0)
@@ -29,6 +29,7 @@ GUIDE_BACKGROUND = (0, 255, 0)
 GUIDE_LINE = (0, 196, 48)
 # Share of a slot (and of a frame) kept empty on every side.
 SAFE_MARGIN = 0.08
+MAX_ROW_FRAMES = 24
 # Alpha above this counts as subject when looking for gaps between poses.
 SEGMENT_ALPHA = 16
 # A run whose alpha mass is below this share of the largest run is a speck, not a pose.
@@ -103,6 +104,10 @@ def extract_poses(image: Image.Image, layout: RowLayout, frame_size: int, asset_
     Characters and objects keep their height above the floor of their grid row
     (a jump stays a jump); effects are centred.
     """
+    if not 1 <= layout.frames <= MAX_ROW_FRAMES:
+        raise RowError(f"row tasks require 1 to {MAX_ROW_FRAMES} frames")
+    if not 16 <= frame_size <= 4096:
+        raise RowError("row frame_size must be 16-4096 px")
     try:
         keyed, key = chroma.key_image(image)
     except chroma.ChromaKeyError as exc:
@@ -166,8 +171,8 @@ def write_guide(asset_dir: Path, request: dict, animation: str) -> dict:
     count = len(_animation_specs(request, animation))
     layout = plan_layout(count)
     path = asset_dir / "raw" / f"{animation}.guide.png"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _atomic_save(draw_guide(layout, request.get("asset_type", "character")), path)
+    with atomic_output(asset_dir, path) as output:
+        draw_guide(layout, request.get("asset_type", "character")).save(output, "PNG")
     frame_size = int(request.get("frame_size", 512))
     return {
         "guide": str(path),
@@ -192,32 +197,26 @@ def extract_row(asset_dir: Path, request: dict, animation: str, raw_path: Path, 
             raw, plan_layout(len(specs)), int(request.get("frame_size", 512)), request.get("asset_type", "character")
         )
 
-    frames_dir.mkdir(parents=True, exist_ok=True)
-    staged: list[tuple[Path, Path]] = []
-    try:
-        for frame, target in zip(frames, targets):
-            fd, temporary = tempfile.mkstemp(dir=frames_dir, prefix=f".{target.stem}.", suffix=".png")
-            os.close(fd)
-            frame.save(temporary, "PNG")
-            staged.append((Path(temporary), target))
-        for temporary, target in staged:
-            os.replace(temporary, target)
-    finally:
-        for temporary, _ in staged:
-            temporary.unlink(missing_ok=True)
-
     report["animation"] = animation
     report["raw"] = str(raw_path)
     report["frames"] = [target.name for target in targets]
-    (asset_dir / "raw" / f"{animation}.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    with ExitStack() as staged:
+        metadata = staged.enter_context(atomic_output(asset_dir, asset_dir / "raw" / f"{animation}.json"))
+        metadata.write((json.dumps(report, indent=2) + "\n").encode("utf-8"))
+        for frame, target in zip(frames, targets):
+            output = staged.enter_context(atomic_output(asset_dir, target))
+            frame.save(output, "PNG")
     return report
 
 
 def _animation_specs(request: dict, animation: str) -> list[dict]:
-    specs = [spec for spec in frame_specs(request) if spec["animation"] == animation]
-    if not specs:
+    selected = [a for a in request["animations"] if animation_name(a["action"], a.get("direction", "")) == animation]
+    if not selected:
         raise RowError(f"animation '{animation}' is not declared in request.yml")
-    return specs
+    counts = [a.get("frames", 4) for a in selected]
+    if any(type(n) is not int or n < 1 for n in counts) or sum(counts) > MAX_ROW_FRAMES:
+        raise RowError(f"row tasks require 1 to {MAX_ROW_FRAMES} frames; use frame tasks for longer animations")
+    return frame_specs({"animations": selected})
 
 
 def _runs(profile: np.ndarray, min_gap: int) -> list[tuple[int, int]]:
@@ -235,17 +234,6 @@ def _runs(profile: np.ndarray, min_gap: int) -> list[tuple[int, int]]:
         for start, end, mass in zip(starts, ends, masses)
         if mass >= largest * MIN_POSE_SHARE
     ]
-
-
-def _atomic_save(image: Image.Image, path: Path) -> None:
-    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}.", suffix=".png")
-    os.close(fd)
-    try:
-        image.save(temporary, "PNG")
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
 
 
 def _font(size: int) -> ImageFont.ImageFont:

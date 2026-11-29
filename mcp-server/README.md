@@ -41,7 +41,7 @@ See [CLIENTS.md](./CLIENTS.md) for Codex, Claude, Gemini CLI, and Antigravity/ma
    - `aisprite_studio_get_row_task`, draw the whole animation in one image with the reference and layout guide, then `aisprite_studio_submit_generated_row`; or
    - `aisprite_studio_get_generation_task`, generate that frame with all returned references, then `aisprite_studio_submit_generated_frame`.
 
-   The row task returns a `warning` when poses would be enlarged more than 1.25× to reach `frame_size`; prefer frame tasks then.
+   Each row task supports up to 24 frames. More than 6 frames triggers an upscale warning, as does any layout that needs more than 1.25× enlargement. Use frame tasks for 25–240 frames. At `frame_size` 4096, the 24 retained RGBA frames use 24 × 4096² × 4 bytes = 1.5 GiB, plus working memory for extraction.
 4. `aisprite_studio_run_deterministic_qa`: returns a `summary` with the overall status, the lowest animation score, per-animation scores and hints, and failing frames with their `repair_hint`. Regenerate what it names.
 5. `aisprite_studio_get_qa_report` for the full report.
 

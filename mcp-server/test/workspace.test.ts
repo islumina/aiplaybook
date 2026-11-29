@@ -166,7 +166,7 @@ async function rowFixture(): Promise<string> {
   return root;
 }
 
-function drawRow(root: string, poses: number): string {
+function drawRow(root: string, poses: number, slots = 2): string {
   const script = [
     "import base64, io, sys",
     "from PIL import ImageDraw",
@@ -181,7 +181,7 @@ function drawRow(root: string, poses: number): string {
     "    draw.rectangle((left, top, left + layout.slot // 3, top + layout.slot // 2), fill=(200, 40, 40))",
     "buffer = io.BytesIO(); image.save(buffer, 'PNG'); print(base64.b64encode(buffer.getvalue()).decode())",
   ].join("\n");
-  return execFileSync("python3", ["-c", script, "2", String(poses)], { cwd: root, encoding: "utf8" }).trim();
+  return execFileSync("python3", ["-c", script, String(slots), String(poses)], { cwd: root, encoding: "utf8" }).trim();
 }
 
 test("returns a row task with the identity reference and a layout guide", async () => {
@@ -270,3 +270,35 @@ test("runs deterministic QA and summarises the report it wrote", async () => {
   assert.match(summary.animations.idle_front!.hints[0]!, /near-identical to idle_front_00/);
   assert.deepEqual(summary.failing_frames.map((frame) => frame.frame), ["idle_front_01"]);
 });
+
+test("warns at 7 frames and accepts a full 24-frame row", async () => {
+  const root = await rowFixture();
+  const request = path.join(root, "assets", "hero", "request.yml");
+  for (const [frames, frame_size] of [[6, 64], [7, 64], [7, 512], [24, 64]] as const) {
+    await writeFile(request, JSON.stringify({ frame_size, animations: [{ action: "idle", frames }] }));
+    const task = await getRowTask(root, "hero");
+    assert.equal(task.frames.length, frames);
+    if (frames === 6) assert.equal(task.warning, null);
+    else if (frame_size === 512) assert.match(task.warning ?? "", /enlarged .*x to 512px/);
+    else assert.match(task.warning ?? "", /more than 6 frames/);
+    if (frames === 24) {
+      const result = await submitRow(root, "hero", "idle", drawRow(root, frames, frames), false);
+      assert.deepEqual(result.frames, task.frames.map((name) => name + ".png"));
+    }
+  }
+});
+
+for (const entry of ["get", "submit"] as const) {
+  test(`row ${entry} rejects long animations that remain valid for frame tasks`, async () => {
+    const root = await rowFixture();
+    const dir = path.join(root, "assets", "hero");
+    for (const frames of [25, 240]) {
+      await writeFile(path.join(dir, "request.yml"), JSON.stringify({ animations: [{ action: "idle", frames }] }));
+      const last = `idle_${String(frames - 1).padStart(2, "0")}`;
+      assert.equal((await getGenerationTask(root, "hero", last)).frame.total, frames);
+      const task = entry === "get" ? getRowTask(root, "hero") : submitRow(root, "hero", "idle", "", true);
+      await assert.rejects(task, /at most 24 frames/);
+      await assert.rejects(access(path.join(dir, "raw")), { code: "ENOENT" });
+    }
+  });
+}

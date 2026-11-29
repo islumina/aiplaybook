@@ -21,10 +21,8 @@ import hashlib
 import json
 import logging
 import math
-import os
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -32,6 +30,7 @@ from PIL import Image
 
 from . import chroma
 from .image_ops import OPAQUE_ALPHA
+from .output import atomic_output, output_directory, reject_symlink
 from .spec import frame_specs
 
 log = logging.getLogger(__name__)
@@ -129,30 +128,18 @@ def _auto_anchor(boxes: list[tuple[int, int, int, int] | None], size: int, asset
     return {"x": round(x, 3), "y": round(y, 3)}
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
-    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-        os.replace(temporary, path)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
-def _compress_webp(png_path: Path) -> Path | None:
+def _compress_webp(asset_dir: Path, png_path: Path) -> Path | None:
     cwebp = shutil.which("cwebp")
     if not cwebp:
         log.warning("cwebp not found on PATH; WebP output skipped.")
         return None
     webp_path = png_path.with_suffix(".webp")
     try:
-        subprocess.run(
-            [cwebp, "-q", "90", str(png_path), "-o", str(webp_path)],
-            check=True,
-            capture_output=True,
-            timeout=60.0,
-        )
+        with atomic_output(asset_dir, webp_path) as output:
+            subprocess.run(
+                [cwebp, "-q", "90", str(png_path), "-o", "-"],
+                check=True, stdout=output, stderr=subprocess.PIPE, timeout=60.0,
+            )
     except subprocess.TimeoutExpired:
         log.warning("cwebp timed out; WebP output skipped.")
         return None
@@ -186,8 +173,9 @@ def pack(asset_dir: Path, request: dict, fresh: bool = False) -> dict:
     if missing:
         raise FileNotFoundError(f"{len(missing)} declared frame(s) missing, first: {missing[0]}.png")
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     atlas_path = out_dir / "atlas.json"
+    with output_directory(asset_dir, out_dir) as directory:
+        reject_symlink(directory, atlas_path.name)
     previous = {} if fresh else _load_previous(atlas_path)
     previous_frames = previous.get("frames") if isinstance(previous.get("frames"), dict) else {}
 
@@ -250,11 +238,9 @@ def pack(asset_dir: Path, request: dict, fresh: bool = False) -> dict:
                         frames[name][key] = tuned[key]
 
     png_path = out_dir / f"{asset_name}.png"
-    with tempfile.SpooledTemporaryFile() as buffer:
-        sheet.save(buffer, "PNG", optimize=True)
-        buffer.seek(0)
-        _atomic_write(png_path, buffer.read())
-    image_path = _compress_webp(png_path) or png_path
+    with atomic_output(asset_dir, png_path) as output:
+        sheet.save(output, "PNG", optimize=True)
+    image_path = _compress_webp(asset_dir, png_path) or png_path
 
     order = list(frames)
     frame_tags = [
@@ -274,6 +260,7 @@ def pack(asset_dir: Path, request: dict, fresh: bool = False) -> dict:
         "animations": animations,
     }
     atlas.update({key: value for key, value in previous.items() if key not in PACKER_KEYS})
-    _atomic_write(atlas_path, (json.dumps(atlas, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    with atomic_output(asset_dir, atlas_path) as output:
+        output.write((json.dumps(atlas, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
     log.info("Atlas: %s (%d frames, %d animations)", atlas_path, len(frames), len(animations))
     return atlas

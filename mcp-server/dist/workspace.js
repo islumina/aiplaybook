@@ -258,11 +258,14 @@ export async function submitReference(root, asset, encoded, replace) {
     const target = path.join(assetDirectory(root, asset), "tpose.png");
     return savePng(root, target, encoded, request.frame_size, replace, `Reference '${asset}/tpose.png'`);
 }
+const MAX_ROW_FRAMES = 24;
 const ROW_UPSCALE_LIMIT = 1.25;
 function animationFrames(request, asset, animation) {
     const frames = frameSpecs(request).filter((frame) => frame.animation === animation);
     if (frames.length === 0)
         throw new Error(`Animation '${animation}' is not declared in ${asset}/request.yml.`);
+    if (frames.length > MAX_ROW_FRAMES)
+        throw new Error(`Row tasks support at most ${MAX_ROW_FRAMES} frames. Use frame tasks for longer animations.`);
     return frames;
 }
 export async function getRowTask(root, asset, requestedAnimation) {
@@ -306,7 +309,9 @@ export async function getRowTask(root, asset, requestedAnimation) {
         upscale: guide.upscale,
         warning: guide.upscale > ROW_UPSCALE_LIMIT
             ? `Each pose is drawn at about ${guide.pose_px}px and enlarged ${guide.upscale}x to ${request.frame_size}px. Prefer per-frame tasks for this asset, or a smaller frame_size.`
-            : null,
+            : frames.length > 6
+                ? `Rows with more than 6 frames have smaller pose slots. At this frame_size the scale factor is ${guide.upscale}x; larger outputs may require more than 1.25x enlargement.`
+                : null,
         prompt: rowPrompt(asset, request, frames, guide.layout),
         reference_paths: references,
     };
