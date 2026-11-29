@@ -53,3 +53,30 @@ test("every bundled request resolves to the same, existing frames in both", asyn
     }
   }
 });
+
+test("CLI and MCP enforce the same identifier alphabet, types and lengths", async () => {
+  const { RequestSchema } = await import("../mcp-server/dist/request.js");
+  const cases = [];
+  for (const field of ["character", "action", "direction"]) {
+    for (const value of ["Az_9-", "x".repeat(80), "", "x".repeat(81), "two words", "a/b", "a.b", "x\n", "é", null, 42]) {
+      const request = { animations: [{ action: "idle" }] };
+      (field === "character" ? request : request.animations[0])[field] = value;
+      cases.push(request);
+    }
+  }
+  const script = `import json, sys, tempfile
+from pathlib import Path
+from tools.sprite_pipeline.cli import _load_request
+results = []
+with tempfile.TemporaryDirectory() as tmp:
+    for request in json.loads(sys.argv[1]):
+        (Path(tmp) / "request.yml").write_text(json.dumps(request))
+        try:
+            _load_request(Path(tmp))
+            results.append(True)
+        except (ValueError, SystemExit):
+            results.append(False)
+print(json.dumps(results))`;
+  const result = await run("python3", ["-c", script, JSON.stringify(cases)], { cwd: ROOT });
+  assert.deepEqual(JSON.parse(result.stdout), cases.map((request) => RequestSchema.safeParse(request).success));
+});

@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 
 from . import chroma, image_ops
+from .output import atomic_output
 from .qa_sequence import Finding, sequence_checks, subject_word
 
 log = logging.getLogger(__name__)
@@ -394,7 +395,6 @@ def _apply_findings(frame_reports: dict[str, dict], findings: list[Finding], ass
 
 def write_report(report: dict, out_path: Path) -> None:
     """Write a QA report to disk as JSON."""
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_path, "w") as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
+    with atomic_output(out_path.parent, out_path) as output:
+        output.write(json.dumps(report, indent=2, ensure_ascii=False).encode("utf-8"))
     log.info("QA report written: %s (overall: %s)", out_path, report["overall"])

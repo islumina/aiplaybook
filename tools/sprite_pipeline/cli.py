@@ -15,10 +15,14 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import re
 import sys
 from pathlib import Path
 
 import yaml
+
+from .output import OutputError, output_directory, reject_symlink
 
 
 def _parse_args() -> argparse.Namespace:
@@ -76,6 +80,23 @@ def _load_request(asset_dir: Path) -> dict:
     if not data:
         print(f"Error: {req_path} is empty", file=sys.stderr)
         sys.exit(1)
+
+    # Keep the identifier contract aligned with mcp-server/src/request.ts.
+    def identifier(value: object, field: str) -> None:
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", value):
+            raise SystemExit(f"Invalid {field} in {req_path}: expected 1-80 ASCII letters, digits, _ or -")
+
+    if not isinstance(data, dict) or not isinstance(data.get("animations"), list):
+        raise SystemExit(f"Invalid animations in {req_path}")
+    if "character" in data:
+        identifier(data["character"], "character")
+    for animation in data["animations"]:
+        if not isinstance(animation, dict):
+            raise SystemExit(f"Invalid animation in {req_path}")
+        identifier(animation.get("action"), "action")
+        direction = animation.get("direction", "")
+        if direction != "":
+            identifier(direction, "direction")
     return data
 
 
@@ -134,7 +155,6 @@ def _cmd_extract_row(args: argparse.Namespace) -> None:
 
 
 def _cmd_sync(args: argparse.Namespace) -> None:
-    import re
     frames_dir = args.asset_dir / "frames"
     if not frames_dir.exists():
         print(f"Error: {frames_dir} not found.")
@@ -142,20 +162,17 @@ def _cmd_sync(args: argparse.Namespace) -> None:
 
     pattern = re.compile(r"^(.*?)_\d{13,}\.png$")
     count = 0
-    for file_path in frames_dir.glob("*.png"):
-        match = pattern.match(file_path.name)
-        if match:
-            clean_name = f"{match.group(1)}.png"
-            new_path = file_path.with_name(clean_name)
-            
-            # If the clean file already exists, it might be an older version, so overwrite it
-            if new_path.exists():
-                new_path.unlink()
-                
-            file_path.rename(new_path)
-            count += 1
-            print(f"Synced: {file_path.name} -> {clean_name}")
-            
+    with output_directory(args.asset_dir, frames_dir, create=False) as directory:
+        for name in os.listdir(directory):
+            match = pattern.match(name)
+            if match:
+                clean_name = f"{match.group(1)}.png"
+                reject_symlink(directory, name)
+                reject_symlink(directory, clean_name)
+                os.replace(name, clean_name, src_dir_fd=directory, dst_dir_fd=directory)
+                count += 1
+                print(f"Synced: {name} -> {clean_name}")
+
     if count == 0:
         print("No files needed syncing.")
     else:
@@ -263,4 +280,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except OutputError as exc:
+        raise SystemExit(str(exc)) from exc

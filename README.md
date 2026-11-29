@@ -72,7 +72,7 @@ Connect the local MCP server, then either:
 - **Row**: call `aisprite_studio_get_row_task`, draw the whole animation in one image with the returned reference and layout guide, and submit it with `aisprite_studio_submit_generated_row`; or
 - **Frame**: call `aisprite_studio_get_generation_task`, generate that frame with every returned reference, and submit it with `aisprite_studio_submit_generated_frame`.
 
-The row task warns when poses would be enlarged more than 1.25× to reach `frame_size`; prefer frame tasks then. Hosts without MCP can print every pending frame task with `npm run plan -- assets/my_hero`, or use the editor's **Copy active frame task**, and pass the PNG to an MCP-connected agent for validated submission.
+Row tasks support up to 6 frames per animation. Use frame tasks for 7–240 frames. The row task warns when poses would be enlarged more than 1.25× to reach `frame_size`; prefer frame tasks then. Hosts without MCP can print every pending frame task with `npm run plan -- assets/my_hero`, or use the editor's **Copy active frame task**, and pass the PNG to an MCP-connected agent for validated submission.
 
 #### Step C: Run QA and repair
 ```bash

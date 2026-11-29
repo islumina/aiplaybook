@@ -72,7 +72,7 @@ npm run serve
 - **Row**：呼叫 `aisprite_studio_get_row_task`，用回傳的參考圖與 layout guide 把整個動畫畫在一張圖上，再以 `aisprite_studio_submit_generated_row` 提交。
 - **Frame**：呼叫 `aisprite_studio_get_generation_task`，用所有回傳的參考圖產生該影格，再以 `aisprite_studio_submit_generated_frame` 提交。
 
-若姿勢需要放大超過 1.25 倍才能達到 `frame_size`，row task 會發出警告，這時請改用 frame task。沒有 MCP 的 host 可以用 `npm run plan -- assets/my_hero` 印出所有待生成的 frame task，或使用 editor 的 **Copy active frame task**，產圖後交給已連線 MCP 的 agent 提交。
+Row task 每個動畫最多 6 格。7–240 格的動畫請使用 frame task。若姿勢需要放大超過 1.25 倍才能達到 `frame_size`，row task 會發出警告，這時請改用 frame task。沒有 MCP 的 host 可以用 `npm run plan -- assets/my_hero` 印出所有待生成的 frame task，或使用 editor 的 **Copy active frame task**，產圖後交給已連線 MCP 的 agent 提交。
 
 #### 步驟 C：QA 與修復
 ```bash

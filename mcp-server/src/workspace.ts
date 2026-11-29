@@ -299,11 +299,13 @@ export async function submitReference(root: string, asset: string, encoded: stri
   return savePng(root, target, encoded, request.frame_size, replace, `Reference '${asset}/tpose.png'`);
 }
 
+const MAX_ROW_FRAMES = 6;
 const ROW_UPSCALE_LIMIT = 1.25;
 
 function animationFrames(request: AssetRequest, asset: string, animation: string): FrameSpec[] {
   const frames = frameSpecs(request).filter((frame) => frame.animation === animation);
   if (frames.length === 0) throw new Error(`Animation '${animation}' is not declared in ${asset}/request.yml.`);
+  if (frames.length > MAX_ROW_FRAMES) throw new Error(`Row tasks support at most ${MAX_ROW_FRAMES} frames. Use frame tasks for longer animations.`);
   return frames;
 }
 

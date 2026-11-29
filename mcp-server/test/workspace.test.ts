@@ -270,3 +270,18 @@ test("runs deterministic QA and summarises the report it wrote", async () => {
   assert.match(summary.animations.idle_front!.hints[0]!, /near-identical to idle_front_00/);
   assert.deepEqual(summary.failing_frames.map((frame) => frame.frame), ["idle_front_01"]);
 });
+
+for (const entry of ["get", "submit"] as const) {
+  test(`row ${entry} rejects long animations that remain valid for frame tasks`, async () => {
+    const root = await rowFixture();
+    const dir = path.join(root, "assets", "hero");
+    for (const frames of [7, 240]) {
+      await writeFile(path.join(dir, "request.yml"), JSON.stringify({ animations: [{ action: "idle", frames }] }));
+      const last = `idle_${String(frames - 1).padStart(2, "0")}`;
+      assert.equal((await getGenerationTask(root, "hero", last)).frame.total, frames);
+      const task = entry === "get" ? getRowTask(root, "hero") : submitRow(root, "hero", "idle", "", true);
+      await assert.rejects(task, /6 frames/);
+      await assert.rejects(access(path.join(dir, "raw")), { code: "ENOENT" });
+    }
+  });
+}
