@@ -309,11 +309,14 @@ async function serveStatic(request, response, projectRoot, webeditorRoot, pathna
   } catch {
     throw new HttpError(400, "Invalid URL encoding");
   }
+  if (decoded.includes("\0") || decoded.split(/[/\\]/).includes("..")) {
+    throw new HttpError(404, "Not found");
+  }
   const relative = decoded.replace(/^\/+/, "");
-  const shared = relative === "assets" || relative.startsWith("assets/")
-    || relative === "prompts" || relative.startsWith("prompts/");
-  const root = shared ? projectRoot : webeditorRoot;
-  const requested = relative === "" ? "index.html" : relative;
+  const [mount] = relative.split("/", 1);
+  const shared = mount === "assets" || mount === "prompts";
+  const root = shared ? path.join(projectRoot, mount) : webeditorRoot;
+  const requested = shared ? relative.slice(mount.length).replace(/^\/+/, "") : relative;
   let filePath = safeResolve(root, requested);
   try {
     if ((await stat(filePath)).isDirectory()) filePath = safeResolve(root, path.join(requested, "index.html"));
@@ -321,7 +324,7 @@ async function serveStatic(request, response, projectRoot, webeditorRoot, pathna
     throw new HttpError(404, "Not found");
   }
   if (!await isFile(filePath)) throw new HttpError(404, "Not found");
-  const canonicalRoot = await realpath(root);
+  const canonicalRoot = shared ? path.join(await realpath(projectRoot), mount) : await realpath(root);
   const canonicalFile = await realpath(filePath);
   if (canonicalFile !== canonicalRoot && !canonicalFile.startsWith(`${canonicalRoot}${path.sep}`)) {
     throw new HttpError(404, "Not found");
