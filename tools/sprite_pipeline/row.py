@@ -29,7 +29,7 @@ GUIDE_BACKGROUND = (0, 255, 0)
 GUIDE_LINE = (0, 196, 48)
 # Share of a slot (and of a frame) kept empty on every side.
 SAFE_MARGIN = 0.08
-MAX_ROW_FRAMES = 6
+MAX_ROW_FRAMES = 24
 # Alpha above this counts as subject when looking for gaps between poses.
 SEGMENT_ALPHA = 16
 # A run whose alpha mass is below this share of the largest run is a speck, not a pose.

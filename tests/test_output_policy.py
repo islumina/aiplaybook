@@ -68,10 +68,10 @@ class OutputPolicyTests(unittest.TestCase):
             cli._cmd_sync(Namespace(asset_dir=self.asset))
 
     def test_row_limit_before_guide_or_image_read(self):
-        self.request["animations"][0]["frames"] = 7
+        self.request["animations"][0]["frames"] = 25
         for operation in [
             lambda: row.write_guide(self.asset, self.request, "idle"),
             lambda: row.extract_row(self.asset, self.request, "idle", self.asset / "raw/idle.png", replace=True),
         ]:
-            with self.subTest(operation=operation), self.assertRaisesRegex(row.RowError, "6"):
+            with self.subTest(operation=operation), self.assertRaisesRegex(row.RowError, "1 to 24 frames"):
                 operation()
